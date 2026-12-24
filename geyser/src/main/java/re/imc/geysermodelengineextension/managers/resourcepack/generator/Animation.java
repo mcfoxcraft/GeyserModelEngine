@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import re.imc.geysermodelengineextension.GeyserModelEngineExtension;
 
 import java.util.ArrayList;
@@ -13,11 +14,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public class Animation {
 
     /** Plays over everything else: nothing the model did before shows through. */
     private static final String DEATH = "death";
+    private static final Pattern EMPTY_EXPRESSION = Pattern.compile("[\\s()+-]*");
 
     private String modelId;
     private JsonObject json;
@@ -52,6 +55,7 @@ public class Animation {
         for (Map.Entry<String, JsonElement> element : json.get("animations").getAsJsonObject().entrySet()) {
             animationIds.add(element.getKey());
             JsonObject animation = element.getValue().getAsJsonObject();
+            if (animation.has("bones")) fillEmptyExpressions(animation.get("bones"));
 
             if (animation.has("override_previous_animation")) {
                 if (animation.get("override_previous_animation").getAsBoolean()) {
@@ -111,6 +115,22 @@ public class Animation {
         }
 
         json.add("animations", newAnimations);
+    }
+
+    /**
+     * Writes 0 for an expression without content, such as {@code ""} and {@code -()}, which Blockbench exports for an
+     * empty field and counts as 0. A client leaves out every animation of the model over a single one.
+     */
+    private static JsonElement fillEmptyExpressions(JsonElement value) {
+        if (value.isJsonObject()) {
+            value.getAsJsonObject().entrySet().forEach(entry -> entry.setValue(fillEmptyExpressions(entry.getValue())));
+        } else if (value.isJsonArray()) {
+            JsonArray values = value.getAsJsonArray();
+            for (int i = 0; i < values.size(); i++) values.set(i, fillEmptyExpressions(values.get(i)));
+        } else if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && EMPTY_EXPRESSION.matcher(value.getAsString()).matches()) {
+            return new JsonPrimitive(0);
+        }
+        return value;
     }
 
     private static boolean isLoop(JsonObject animation) {
