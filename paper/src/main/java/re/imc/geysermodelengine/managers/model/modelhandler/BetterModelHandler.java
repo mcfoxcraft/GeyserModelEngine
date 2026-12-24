@@ -9,6 +9,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import re.imc.geysermodelengine.GeyserModelEngine;
+import re.imc.geysermodelengine.hooks.BetterModelBridge;
 import re.imc.geysermodelengine.listener.BetterModelListener;
 import re.imc.geysermodelengine.managers.model.entity.BetterModelEntityData;
 import re.imc.geysermodelengine.managers.model.entity.EntityData;
@@ -19,14 +20,18 @@ import re.imc.geysermodelengine.managers.model.propertyhandler.PropertyHandler;
 import re.imc.geysermodelengine.util.BedrockUtils;
 
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 public class BetterModelHandler implements ModelHandler {
 
     private final GeyserModelEngine plugin;
+    private final BetterModelBridge bridge;
 
     public BetterModelHandler(GeyserModelEngine plugin) {
         this.plugin = plugin;
+        this.bridge = new BetterModelBridge();
     }
 
     @Override
@@ -100,9 +105,22 @@ public class BetterModelHandler implements ModelHandler {
         // Every tracker is told of when it is made, also the one of a mob that comes with its chunk.
     }
 
+    /** Bedrock players get the models from this plugin, so BetterModel need not send them its own displays. */
+    @Override
+    public void takeOverViewers(Predicate<UUID> bedrockPlayers) {
+        if (bridge.setMirroredViewers(bedrockPlayers)) {
+            plugin.getLogger().info("BetterModel leaves its models to this plugin for Bedrock players.");
+        }
+    }
+
+    @Override
+    public void unload() {
+        bridge.setMirroredViewers(null);
+    }
+
     @Override
     public void loadListeners() {
-        Bukkit.getPluginManager().registerEvents(new BetterModelListener(plugin, this), plugin);
+        Bukkit.getPluginManager().registerEvents(new BetterModelListener(plugin, this, bridge), plugin);
     }
 
     @Override

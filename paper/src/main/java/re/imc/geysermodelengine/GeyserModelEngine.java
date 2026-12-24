@@ -6,6 +6,7 @@ import io.github.retrooper.packetevents.factory.spigot.SpigotPacketEventsBuilder
 import org.bstats.bukkit.Metrics;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.geysermc.floodgate.api.FloodgateApi;
 import re.imc.geysermodelengine.hooks.FloodgateAPIHook;
 import re.imc.geysermodelengine.listener.ModelListener;
 import re.imc.geysermodelengine.listener.MountPacketListener;
@@ -54,6 +55,9 @@ public class GeyserModelEngine extends JavaPlugin {
         ModelListener modelListener = new ModelListener(this);
         Bukkit.getPluginManager().registerEvents(modelListener, this);
 
+        FloodgateApi floodgate = FloodgateAPIHook.getAPI();
+        if (floodgate != null) modelManager.getModelHandler().takeOverViewers(floodgate::isFloodgatePlayer);
+
         // On a running server: the players and models that are there already.
         Bukkit.getOnlinePlayers().forEach(modelListener::takeOn);
         modelManager.getModelHandler().adoptModels();
@@ -62,6 +66,7 @@ public class GeyserModelEngine extends JavaPlugin {
     @Override
     public void onDisable() {
         // Null when the start failed, or found no model plugin.
+        if (modelManager != null && modelManager.getModelHandler() != null) modelManager.getModelHandler().unload();
         if (schedulerPool != null) schedulerPool.shutdownNow();
         if (modelManager != null) modelManager.removeEntities();
 

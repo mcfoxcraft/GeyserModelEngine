@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockedConstruction;
 import re.imc.geysermodelengine.BetterModelStub;
 import re.imc.geysermodelengine.GeyserModelEngine;
+import re.imc.geysermodelengine.hooks.BetterModelBridge;
 import re.imc.geysermodelengine.listener.BetterModelListener;
 import re.imc.geysermodelengine.managers.ConfigManager;
 import re.imc.geysermodelengine.managers.model.EntityTaskManager;
@@ -134,7 +135,7 @@ class BetterModelHandlerTest {
         EntityTracker plain = tracker("plain");
         when(plain.modifier()).thenReturn(TrackerModifier.builder().damageTint(false).build());
         HurtFlash untinted = copyWithFlash(plain);
-        BetterModelListener listener = new BetterModelListener(plugin, handler);
+        BetterModelListener listener = new BetterModelListener(plugin, handler, new BetterModelBridge());
 
         listener.onModelDamage(damage(MOB_ID));
 
