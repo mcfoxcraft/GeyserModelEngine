@@ -14,7 +14,7 @@ class TrackerLifetimeTest {
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
     private static final long GRACE = TrackerLifetime.DYING_GRACE_NANOS;
 
-    /** The Goblin Giant's death animation on the kingdoms test server: 7.2917 s. */
+    /** A death animation of 7.2917 s. */
     private static final DoubleSupplier GIANT_DEATH = () -> 7.2917;
     private static final DoubleSupplier NO_DEATH = () -> 0;
 

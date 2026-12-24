@@ -1,13 +1,9 @@
 package re.imc.geysermodelengine.managers.model.propertyhandler;
 
-import kr.toxicity.model.api.animation.AnimationIterator;
 import kr.toxicity.model.api.animation.RunningAnimation;
 import kr.toxicity.model.api.bone.RenderedBone;
-import kr.toxicity.model.api.data.blueprint.BlueprintAnimation;
-import kr.toxicity.model.api.data.renderer.RenderPipeline;
 import kr.toxicity.model.api.nms.ModelDisplay;
-import kr.toxicity.model.api.tracker.ModelScaler;
-import kr.toxicity.model.api.tracker.Tracker;
+import kr.toxicity.model.api.tracker.EntityTracker;
 import kr.toxicity.model.api.util.function.BonePredicate;
 import me.zimzaza4.geyserutils.spigot.api.EntityUtils;
 import org.bukkit.entity.Player;
@@ -15,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 import re.imc.geysermodelengine.GeyserModelEngine;
 import re.imc.geysermodelengine.managers.model.entity.BetterModelEntityData;
 import re.imc.geysermodelengine.managers.model.entity.EntityData;
+import re.imc.geysermodelengine.managers.model.taskshandler.AnimationSwitches;
 import re.imc.geysermodelengine.util.BooleanPacker;
 
 import java.awt.*;
@@ -23,6 +20,8 @@ import java.util.List;
 
 public class BetterModelPropertyHandler implements PropertyHandler {
 
+    private static final Color NO_TINT = new Color(0xFFFFFF);
+
     private final GeyserModelEngine plugin;
 
     public BetterModelPropertyHandler(GeyserModelEngine plugin) {
@@ -30,113 +29,75 @@ public class BetterModelPropertyHandler implements PropertyHandler {
     }
 
     @Override
-    public void sendScale(EntityData entityData, Collection<Player> players, float lastScale, boolean firstSend) {
-        BetterModelEntityData betterModelEntityData = (BetterModelEntityData) entityData;
-        Tracker tracker = (Tracker) betterModelEntityData.getModelInstance();
-        ModelScaler scaler = tracker.scaler();
-        var scale = scaler.scale(tracker);
-        players.forEach(player -> EntityUtils.sendCustomScale(player, betterModelEntityData.getEntity().getEntityId(), scale));
+    public float sendScale(EntityData entityData, Collection<Player> players, float lastScale, boolean firstSend) {
+        EntityTracker tracker = ((BetterModelEntityData) entityData).getEntityTracker();
+        float scale = tracker.scaler().scale(tracker);
+        if (!firstSend && scale == lastScale) return scale;
+
+        int entity = entityData.getEntity().getEntityId();
+        players.forEach(player -> EntityUtils.sendCustomScale(player, entity, scale));
+        return scale;
     }
 
     @Override
-    public void sendColor(EntityData entityData, Collection<Player> players, Color lastColor, boolean firstSend) {
-        if (players.isEmpty()) return;
+    public Color sendColor(EntityData entityData, Collection<Player> players, Color lastColor, boolean firstSend) {
+        BetterModelEntityData model = (BetterModelEntityData) entityData;
+        Color color = model.getHurtFlash().isActive(System.nanoTime()) ? new Color(model.getEntityTracker().damageTintValue()) : NO_TINT;
+        if (!firstSend && color.equals(lastColor)) return color;
 
-        BetterModelEntityData betterModelEntityData = (BetterModelEntityData) entityData;
-
-        Color color = new Color(0xFFFFFF);
-        if (betterModelEntityData.isHurt()) color = new Color(betterModelEntityData.getEntityTracker().damageTintValue());
-
-        if (firstSend) {
-            if (color.equals(lastColor)) return;
-        }
-
-        for (Player player : players) {
-            EntityUtils.sendCustomColor(player, betterModelEntityData.getEntity().getEntityId(), color);
-        }
-
-        betterModelEntityData.setHurt(false);
+        int entity = entityData.getEntity().getEntityId();
+        players.forEach(player -> EntityUtils.sendCustomColor(player, entity, color));
+        return color;
     }
 
     @Override
     public void sendHitBox(EntityData entityData, Player player) {
-        BetterModelEntityData betterModelEntityData = (BetterModelEntityData) entityData;
         float w = 0;
-        EntityUtils.sendCustomHitBox(player, betterModelEntityData.getEntity().getEntityId(), 0.02f, w);
+        EntityUtils.sendCustomHitBox(player, entityData.getEntity().getEntityId(), 0.02f, w);
     }
 
     @Override
     public void updateEntityProperties(EntityData entityData, Collection<Player> players, boolean firstSend, String... forceAnims) {
         BetterModelEntityData model = (BetterModelEntityData) entityData;
+        AnimationSwitches animations = model.getEntityTask().getAnimations();
 
-        int entity = model.getEntity().getEntityId();
-
-        Map<String, Boolean> boneUpdates = new HashMap<>();
-        Map<String, Boolean> animUpdates = new HashMap<>();
-        Set<String> anims = new HashSet<>();
-
-        model.getEntityTracker().bones().forEach(bone -> processBone(model, bone, boneUpdates));
-
-        RenderPipeline handler = model.getEntityTracker().getPipeline();
-
-        for (RenderedBone renderedBone : handler.bones()) {
-            // Read once: BetterModel's tick thread clears a bone's running animation the moment it ends.
-            RunningAnimation running = renderedBone.runningAnimation();
-            if (running == null) continue;
-
-            anims.add(running.name());
-            BlueprintAnimation anim = model.getEntityTracker().renderer().animations().get(running.name());
-            if (anim != null && anim.override() && anim.loop() == AnimationIterator.Type.PLAY_ONCE) {
-                break;
-            }
-        }
-
-        for (String id : handler.getParent().animations().keySet()) {
-            if (anims.contains(id)) {
-                animUpdates.put(id, true);
-            } else {
-                animUpdates.put(id, false);
-            }
-        }
-
-        Set<String> lastPlayed = new HashSet<>(model.getEntityTask().getLastPlayedAnim().asMap().keySet());
-
-        for (Map.Entry<String, Boolean> anim : animUpdates.entrySet()) {
-            if (anim.getValue()) {
-                model.getEntityTask().getLastPlayedAnim().put(anim.getKey(), true);
-            }
-        }
-
-        for (String anim : lastPlayed) animUpdates.put(anim, true);
-
-        if (boneUpdates.isEmpty() && animUpdates.isEmpty()) return;
-
-        Map<String, Integer> intUpdates = new HashMap<>();
-        int i = 0;
-
-        for (Integer integer : BooleanPacker.mapBooleansToInts(boneUpdates)) {
-            intUpdates.put(plugin.getConfigManager().getConfig().getString("models.namespace") + ":bone" + i, integer);
-            i++;
-        }
-
-        i = 0;
-        for (Integer integer : BooleanPacker.mapBooleansToInts(animUpdates)) {
-            intUpdates.put(plugin.getConfigManager().getConfig().getString("models.namespace") + ":anim" + i, integer);
-            i++;
-        }
-
+        boolean changed = false;
+        // Only the update task reads the bones; a first send is what it read last.
         if (!firstSend) {
-            if (intUpdates.equals(model.getEntityTask().getLastIntSet())) {
-                return;
-            } else {
-                model.getEntityTask().getLastIntSet().clear();
-                model.getEntityTask().getLastIntSet().putAll(intUpdates);
-            }
+            changed = animations.update(runningAnimations(model.getEntityTracker()), System.nanoTime());
+            if (plugin.getConfigManager().isPartVisibility()) changed |= model.getEntityTask().updateParts(visibleParts(model.getEntityTracker()));
+            if (changed && plugin.getConfigManager().isDebugAnimations()) plugin.getLogger().info(model.getEntityTracker().name() + " " + animations);
         }
+        if (!firstSend && !changed) return;
 
-        if (plugin.getConfigManager().getConfig().getBoolean("options.debug.animations")) plugin.getLogger().info(animUpdates.toString());
+        Map<String, Integer> properties = new HashMap<>();
+        String namespace = plugin.getConfigManager().getNamespace();
+        put(properties, namespace + ":bone", model.getEntityTask().getParts());
+        put(properties, namespace + ":anim", animations.packed());
+        if (properties.isEmpty()) return;
 
-        players.forEach(player -> EntityUtils.sendIntProperties(player, entity, intUpdates));
+        int entity = entityData.getEntity().getEntityId();
+        players.forEach(player -> EntityUtils.sendIntProperties(player, entity, properties));
+    }
+
+    private static void put(Map<String, Integer> properties, String name, int[] numbers) {
+        if (numbers == null) return;
+        for (int i = 0; i < numbers.length; i++) {
+            properties.put(name + i, numbers[i]);
+        }
+    }
+
+    /** What each bone runs at this moment. */
+    private static RunningAnimation[] runningAnimations(EntityTracker tracker) {
+        // One read per bone: BetterModel's own threads change it at any time.
+        return tracker.getPipeline().bones().stream().map(RenderedBone::runningAnimation).toArray(RunningAnimation[]::new);
+    }
+
+    private int[] visibleParts(EntityTracker tracker) {
+        Map<String, Boolean> parts = new HashMap<>();
+        tracker.bones().forEach(bone -> processBone(tracker, bone, parts));
+        List<Integer> numbers = BooleanPacker.mapBooleansToInts(parts);
+        return numbers.stream().mapToInt(Integer::intValue).toArray();
     }
 
     public String unstripName(RenderedBone bone) {
@@ -150,7 +111,7 @@ public class BetterModelPropertyHandler implements PropertyHandler {
         return name;
     }
 
-    private void processBone(BetterModelEntityData entityData, RenderedBone bone, Map<String, Boolean> map) {
+    private void processBone(EntityTracker tracker, RenderedBone bone, Map<String, Boolean> map) {
         String name = unstripName(bone).toLowerCase();
         if (name.equals("hitbox") || name.equals("shadow") || name.equals("mount") || name.startsWith("p_") || name.startsWith("b_") || name.startsWith("ob_")) return;
 
@@ -158,16 +119,15 @@ public class BetterModelPropertyHandler implements PropertyHandler {
             if (p.test(child)) {
                 return false;
             }
-            processBone(entityData, child, map);
+            processBone(tracker, child, map);
             return true;
         });
 
-        RenderedBone activeBone = entityData.getEntityTracker().bone(bone.name());
+        RenderedBone activeBone = tracker.bone(bone.name());
 
         ModelDisplay modelDisplay = activeBone.getDisplay();
         if (modelDisplay == null) return;
-        boolean visible = activeBone.getDisplay().invisible();
 
-        map.put(name, visible);
+        map.put(name, !modelDisplay.invisible());
     }
 }

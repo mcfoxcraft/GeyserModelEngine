@@ -2,22 +2,19 @@ package re.imc.geysermodelengine.managers.model.entity;
 
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.google.common.collect.Sets;
-import com.ticxo.modelengine.api.utils.scheduling.BukkitPlatformTask;
-import kr.toxicity.model.api.bukkit.BetterModelBukkit;
-import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
 import kr.toxicity.model.api.bukkit.platform.BukkitLocation;
 import kr.toxicity.model.api.entity.BaseEntity;
-import kr.toxicity.model.api.platform.PlatformAdapter;
 import kr.toxicity.model.api.tracker.EntityTracker;
-import kr.toxicity.model.api.tracker.Tracker;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import re.imc.geysermodelengine.GeyserModelEngine;
 import re.imc.geysermodelengine.managers.model.taskshandler.BetterModelTaskHandler;
 import re.imc.geysermodelengine.packet.entity.PacketEntity;
 
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class BetterModelEntityData implements EntityData {
 
@@ -25,14 +22,16 @@ public class BetterModelEntityData implements EntityData {
 
     private final PacketEntity entity;
     private final Set<Player> viewers = Sets.newConcurrentHashSet();
+    /** The latest spawn of the model for each Bedrock player BetterModel spawned it for. */
+    private final Map<UUID, ModelSpawn> spawns = new ConcurrentHashMap<>();
 
     private final BaseEntity entitySource;
     private final EntityTracker entityTracker;
     // TODO DummyTracker support
 
-    private BetterModelTaskHandler entityTask;
+    private final HurtFlash hurtFlash = new HurtFlash();
 
-    private boolean hurt;
+    private BetterModelTaskHandler entityTask;
 
     public BetterModelEntityData(GeyserModelEngine plugin, BaseEntity entitySource, EntityTracker entityTracker) {
         this.plugin = plugin;
@@ -40,18 +39,21 @@ public class BetterModelEntityData implements EntityData {
         this.entitySource = entitySource;
         this.entityTracker = entityTracker;
 
-        Location location = ((BukkitLocation) entitySource.location()).source();
-        this.entity = new PacketEntity(EntityTypes.PIG, viewers, location);
+        this.entity = new PacketEntity(EntityTypes.PIG, viewers, currentLocation());
 
         runEntityTask();
     }
 
     @Override
     public void teleportToModel() {
-        Location location = ((BukkitLocation) entitySource.location()).source();
+        Location location = currentLocation();
         entity.teleport(location);
 
-        if (plugin.getConfigManager().getConfig().getBoolean("options.debug.location")) plugin.getLogger().info(entityTracker.name() + " " + location);
+        if (plugin.getConfigManager().isDebugLocation()) plugin.getLogger().info(entityTracker.name() + " " + location);
+    }
+
+    private Location currentLocation() {
+        return ((BukkitLocation) entitySource.location()).source();
     }
 
     public void runEntityTask() {
@@ -68,6 +70,10 @@ public class BetterModelEntityData implements EntityData {
         return viewers;
     }
 
+    public Map<UUID, ModelSpawn> getSpawns() {
+        return spawns;
+    }
+
     @Override
     public BetterModelTaskHandler getEntityTask() {
         return entityTask;
@@ -78,10 +84,6 @@ public class BetterModelEntityData implements EntityData {
         return entityTracker;
     }
 
-    public void setHurt(boolean hurt) {
-        this.hurt = hurt;
-    }
-
     public BaseEntity getEntitySource() {
         return entitySource;
     }
@@ -90,7 +92,7 @@ public class BetterModelEntityData implements EntityData {
         return entityTracker;
     }
 
-    public boolean isHurt() {
-        return hurt;
+    public HurtFlash getHurtFlash() {
+        return hurtFlash;
     }
 }

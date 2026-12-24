@@ -22,6 +22,12 @@ public interface ModelHandler {
      */
     void loadListeners();
 
+    /**
+     * Takes on the models that were there before this plugin
+     */
+    default void adoptModels() {
+    }
+
     default boolean canSee(Player player, Object model) {
         return true;
     }

@@ -9,6 +9,7 @@ import re.imc.geysermodelengine.managers.model.ModelManager;
 import re.imc.geysermodelengine.managers.model.entity.EntityData;
 import re.imc.geysermodelengine.managers.model.model.Model;
 import re.imc.geysermodelengine.managers.model.propertyhandler.PropertyHandler;
+import re.imc.geysermodelengine.util.FailureLog;
 
 import java.util.ArrayList;
 import java.util.ConcurrentModificationException;
@@ -136,7 +137,7 @@ class UpdateTaskRunnableTest {
         assertEquals(Level.WARNING, logged.get(0).getLevel());
         assertInstanceOf(NullPointerException.class, logged.get(0).getThrown());
 
-        now.addAndGet(UpdateTaskRunnable.REPORT_EVERY_NANOS);
+        now.addAndGet(FailureLog.REPORT_EVERY_NANOS);
         task.run();
 
         assertEquals(2, logged.size());

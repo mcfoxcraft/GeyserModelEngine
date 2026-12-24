@@ -25,9 +25,9 @@ public class ModelEnginePropertyHandler implements PropertyHandler {
     }
 
     @Override
-    public void sendScale(EntityData modelData, Collection<Player> players, float lastScale, boolean firstSend) {
+    public float sendScale(EntityData modelData, Collection<Player> players, float lastScale, boolean firstSend) {
         try {
-            if (players.isEmpty()) return;
+            if (players.isEmpty()) return lastScale;
 
             ModelEngineEntityData modelEngineEntityData = (ModelEngineEntityData) modelData;
 
@@ -35,26 +35,26 @@ public class ModelEnginePropertyHandler implements PropertyHandler {
 
             float average = (scale.x() + scale.y() + scale.z()) / 3;
 
-            if (!firstSend) {
-                if (average == lastScale) return;
-            }
+            if (!firstSend && average == lastScale) return average;
 
             players.forEach(player -> EntityUtils.sendCustomScale(player, modelEngineEntityData.getEntity().getEntityId(), average));
+            return average;
         } catch (Exception err) {
             throw new RuntimeException(err);
         }
     }
 
     @Override
-    public void sendColor(EntityData entityData, Collection<Player> players, Color lastColor, boolean firstSend) {
-        if (players.isEmpty()) return;
+    public Color sendColor(EntityData entityData, Collection<Player> players, Color lastColor, boolean firstSend) {
+        if (players.isEmpty()) return lastColor;
 
         ModelEngineEntityData data = (ModelEngineEntityData) entityData;
         Color color = calculateCurrentColor(data);
 
-        if (!firstSend && color.equals(lastColor)) return;
+        if (!firstSend && color.equals(lastColor)) return color;
 
         players.forEach(player -> EntityUtils.sendCustomColor(player, data.getEntity().getEntityId(), color));
+        return color;
     }
 
     @Override

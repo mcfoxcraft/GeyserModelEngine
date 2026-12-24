@@ -14,9 +14,11 @@ import re.imc.geysermodelengine.managers.commands.CommandManager;
 import re.imc.geysermodelengine.managers.model.EntityTaskManager;
 import re.imc.geysermodelengine.managers.model.ModelManager;
 import re.imc.geysermodelengine.runnables.BedrockMountControlRunnable;
+import re.imc.geysermodelengine.runnables.BetterModelUpdateRunnable;
 import re.imc.geysermodelengine.runnables.UpdateTaskRunnable;
 
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class GeyserModelEngine extends JavaPlugin {
 
@@ -41,18 +43,27 @@ public class GeyserModelEngine extends JavaPlugin {
     public void onEnable() {
         loadHooks();
         loadManagers();
+        if (modelManager.getModelHandler() == null) return; // no model plugin: this one has disabled itself
         loadRunnables();
 
         loadBStats();
 
-        PacketEvents.getAPI().getEventManager().registerListener(new MountPacketListener(this), PacketListenerPriority.NORMAL);
+        // Riding a model is only supported with ModelEngine.
+        if (modelManager.isUsingModelEngine()) PacketEvents.getAPI().getEventManager().registerListener(new MountPacketListener(this), PacketListenerPriority.NORMAL);
 
-        Bukkit.getPluginManager().registerEvents(new ModelListener(this), this);
+        ModelListener modelListener = new ModelListener(this);
+        Bukkit.getPluginManager().registerEvents(modelListener, this);
+
+        // On a running server: the players and models that are there already.
+        Bukkit.getOnlinePlayers().forEach(modelListener::takeOn);
+        modelManager.getModelHandler().adoptModels();
     }
 
     @Override
     public void onDisable() {
-        this.modelManager.removeEntities();
+        // Null when the start failed, or found no model plugin.
+        if (schedulerPool != null) schedulerPool.shutdownNow();
+        if (modelManager != null) modelManager.removeEntities();
 
         PacketEvents.getAPI().terminate();
     }
@@ -78,9 +89,19 @@ public class GeyserModelEngine extends JavaPlugin {
     }
 
     private void loadRunnables() {
-        this.schedulerPool = Executors.newScheduledThreadPool(configManager.getConfig().getInt("models.thread-pool-size", 4));
-        this.schedulerPool.scheduleAtFixedRate(new UpdateTaskRunnable(this), 10, configManager.getConfig().getLong("models.entity-position-update-period", 35), TimeUnit.MILLISECONDS);
-        this.schedulerPool.scheduleAtFixedRate(new BedrockMountControlRunnable(this), 1, 1, TimeUnit.MILLISECONDS);
+        AtomicInteger number = new AtomicInteger();
+        this.schedulerPool = Executors.newScheduledThreadPool(configManager.getConfig().getInt("models.thread-pool-size", 4), task -> {
+            Thread thread = new Thread(task, "GeyserModelEngine-" + number.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        });
+
+        if (modelManager.isUsingModelEngine()) {
+            this.schedulerPool.scheduleAtFixedRate(new UpdateTaskRunnable(this), 10, configManager.getConfig().getLong("models.entity-position-update-period", 35), TimeUnit.MILLISECONDS);
+            this.schedulerPool.scheduleAtFixedRate(new BedrockMountControlRunnable(this), 1, 1, TimeUnit.MILLISECONDS);
+        } else {
+            this.schedulerPool.scheduleAtFixedRate(new BetterModelUpdateRunnable(this), BetterModelUpdateRunnable.PERIOD_MILLIS, BetterModelUpdateRunnable.PERIOD_MILLIS, TimeUnit.MILLISECONDS);
+        }
     }
 
     public ConfigManager getConfigManager() {

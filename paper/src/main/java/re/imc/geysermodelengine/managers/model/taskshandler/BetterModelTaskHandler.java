@@ -1,7 +1,5 @@
 package re.imc.geysermodelengine.managers.model.taskshandler;
 
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
 import kr.toxicity.model.api.data.blueprint.BlueprintAnimation;
 import kr.toxicity.model.api.entity.BaseEntity;
 import kr.toxicity.model.api.tracker.EntityTracker;
@@ -9,29 +7,43 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import re.imc.geysermodelengine.GeyserModelEngine;
 import re.imc.geysermodelengine.events.GeyserModelEngineEntityDeathEvent;
+import re.imc.geysermodelengine.events.GeyserModelEngineEntitySpawnEvent;
 import re.imc.geysermodelengine.managers.model.entity.BetterModelEntityData;
 import re.imc.geysermodelengine.managers.model.entity.EntityData;
+import re.imc.geysermodelengine.managers.model.entity.ModelSpawn;
+import re.imc.geysermodelengine.managers.model.propertyhandler.PropertyHandler;
 import re.imc.geysermodelengine.packet.entity.PacketEntity;
+import re.imc.geysermodelengine.runnables.BetterModelUpdateRunnable;
 import re.imc.geysermodelengine.util.CustomEntitySpawnSynchronizer;
 
 import java.awt.*;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ScheduledFuture;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * Keeps one copy up to date. It has no timer: {@link BetterModelUpdateRunnable} calls {@link #runAsync()} for the copies
+ * somebody on Bedrock can see, and now and then for the others.
+ */
 public class BetterModelTaskHandler implements TaskHandler {
 
     /** The animation BetterModel plays on the trackers of a mob that dies ({@code TrackerExtraAnimation.DEATH}). */
     private static final String DEATH_ANIMATION = "death";
 
+    /** Everything a viewer was sent once is sent again this often, for a message that came before its entity. */
+    static final long REFRESH_NANOS = TimeUnit.SECONDS.toNanos(5);
+    /** BetterModel tells of a spawn before it does it; one that has not happened after this never will. */
+    static final long SPAWN_GRACE_NANOS = TimeUnit.SECONDS.toNanos(1);
+
     private final GeyserModelEngine plugin;
 
     private final BetterModelEntityData entityData;
 
-    private int tick = 0;
-    private int syncTick = 0;
+    private long lastRefresh = System.nanoTime();
 
     private float lastScale = -1.0f;
     private Color lastColor = null;
@@ -45,98 +57,120 @@ public class BetterModelTaskHandler implements TaskHandler {
      * away from them, which no later packet would undo.
      */
     private final Object viewerLock = new Object();
+    /** Which of BetterModel's spawns each viewer has the copy for. Guarded by {@link #viewerLock}. */
+    private final Map<UUID, ModelSpawn> shown = new HashMap<>();
 
-    private final ConcurrentHashMap<String, Integer> lastIntSet = new ConcurrentHashMap<>();
-    private final Cache<String, Boolean> lastPlayedAnim = CacheBuilder.newBuilder().expireAfterWrite(30, TimeUnit.MILLISECONDS).build();
-
-    private ScheduledFuture scheduledFuture;
+    private final AnimationSwitches animations;
+    private volatile int[] parts;
 
     public BetterModelTaskHandler(GeyserModelEngine plugin, BetterModelEntityData entityData) {
         this.plugin = plugin;
         this.entityData = entityData;
-
-        plugin.getEntityTaskManager().sendHitBoxToAll(entityData);
-        scheduledFuture = plugin.getSchedulerPool().scheduleAtFixedRate(() -> {
-            try {
-                runAsync();
-            } catch (Throwable err) {
-                err.printStackTrace();
-            }
-        }, 0, 20, TimeUnit.MILLISECONDS);
+        this.animations = new AnimationSwitches(entityData.getEntityTracker().renderer().animations().keySet());
     }
 
     @Override
     public void runAsync() {
-        PacketEntity entity = entityData.getEntity();
-        if (entity.isDead()) return;
+        if (entityData.getEntity().isDead()) return;
 
-        Set<Player> viewers = entityData.getViewers();
         BaseEntity entitySource = entityData.getEntitySource();
         EntityTracker entityTracker = entityData.getEntityTracker();
+        long now = System.nanoTime();
 
         // The copy lives as long as the tracker, so it plays BetterModel's death animation, which closes the tracker
         // when it is over (see TrackerLifetime).
-        TrackerLifetime.Stage stage = lifetime.update(entityTracker.isClosed(), entitySource.dead() || entityTracker.forRemoval(), () -> deathSeconds(entityTracker), System.nanoTime());
+        TrackerLifetime.Stage stage = lifetime.update(entityTracker.isClosed(), entitySource.dead() || entityTracker.forRemoval(), () -> deathSeconds(entityTracker), now);
         if (stage == TrackerLifetime.Stage.GONE) {
             remove();
             return;
         }
 
+        if (entityData.getSpawns().isEmpty() && entityData.getViewers().isEmpty()) return;
+
         synchronized (viewerLock) {
-            if (stage == TrackerLifetime.Stage.LIVING) plugin.getEntityTaskManager().checkViewers(entityData, viewers);
-            // checkViewers walks the online players only: every 40 runs a living copy also lets go of viewers who left
-            // the server, and tells any other viewer it no longer reaches.
-            if (stage == TrackerLifetime.Stage.DYING || tick % 40 == 0) dropViewersWhoCannotSee(viewers);
+            updateViewers(stage == TrackerLifetime.Stage.LIVING, now);
         }
+
+        Set<Player> viewers = entityData.getViewers();
+        if (viewers.isEmpty()) return;
 
         entityData.teleportToModel();
 
-        tick++;
-        if (tick > 400) {
-            tick = 0;
+        PropertyHandler properties = plugin.getEntityTaskManager().getPropertyHandler();
+        boolean refresh = now - lastRefresh >= REFRESH_NANOS;
+        lastScale = properties.sendScale(entityData, viewers, lastScale, refresh);
+        lastColor = properties.sendColor(entityData, viewers, lastColor, refresh);
+        properties.updateEntityProperties(entityData, viewers, false);
+
+        if (refresh) {
+            lastRefresh = now;
             plugin.getEntityTaskManager().sendHitBoxToAll(entityData);
+            properties.updateEntityProperties(entityData, viewers, true);
         }
-
-        if (viewers.isEmpty()) return;
-
-        plugin.getEntityTaskManager().getPropertyHandler().sendScale(entityData, viewers, lastScale, false);
-        plugin.getEntityTaskManager().getPropertyHandler().sendColor(entityData, viewers, lastColor, false);
     }
 
     /**
-     * While the mob dies its copy is shown to nobody new (BetterModel no longer draws it for players who come near
-     * once the mob is gone): it stays for the players who see it, until they no longer can. A player is let go with
-     * a destroy packet, so the copy does not stay on their screen. Call with {@link #viewerLock} held.
+     * Shows the copy to the players BetterModel has the model spawned for, and takes it away from the others with a
+     * destroy packet, so that it does not stay on their screen. While the mob dies the copy is shown to nobody new.
+     * Call with {@link #viewerLock} held.
      */
-    private void dropViewersWhoCannotSee(Set<Player> viewers) {
-        PacketEntity entity = entityData.getEntity();
-        viewers.removeIf(viewer -> {
-            if (plugin.getEntityTaskManager().canSee(viewer, entity, entityData.getModelInstance())) return false;
-            if (viewer.isOnline()) entity.sendEntityDestroyPacket(Collections.singletonList(viewer));
-            return true;
+    private void updateViewers(boolean living, long now) {
+        entityData.getSpawns().forEach((uuid, spawn) -> {
+            Player player = spawn.getPlayer();
+            boolean online = player.isOnline();
+            EntityTracker tracker = entityData.getEntityTracker();
+
+            if (online && isTakenOn(uuid) && plugin.getModelManager().getModelHandler().canSee(player, tracker)) {
+                ModelSpawn current = shown.get(uuid);
+                if (current == spawn) return;
+                if (current != null) hideFrom(current);
+                if (living) showTo(spawn);
+                return;
+            }
+
+            ModelSpawn current = shown.get(uuid);
+            if (current != null) hideFrom(current);
+            // Kept while BetterModel has the model spawned for them: they may only be hidden from it, or have just joined.
+            if (!online || (!tracker.isSpawned(uuid) && now - spawn.getTime() >= SPAWN_GRACE_NANOS)) {
+                entityData.getSpawns().remove(uuid, spawn);
+            }
         });
     }
 
+    private boolean isTakenOn(UUID player) {
+        return plugin.getModelManager().getPlayerJoinedCache().contains(player);
+    }
+
+    private void showTo(ModelSpawn spawn) {
+        shown.put(spawn.getPlayer().getUniqueId(), spawn);
+        entityData.getViewers().add(spawn.getPlayer());
+        sendEntityData(entityData, spawn.getPlayer(), plugin.getConfigManager().getConfig().getInt("models.spawn-send-delay", 1));
+
+        Bukkit.getPluginManager().callEvent(new GeyserModelEngineEntitySpawnEvent(entityData, false));
+
+        if (plugin.getConfigManager().getConfig().getBoolean("options.debug.spawn")) plugin.getLogger().info("Sending spawn Packet on spawn entity ID: " + entityData.getEntity().getEntityId());
+    }
+
+    private void hideFrom(ModelSpawn spawn) {
+        Player player = spawn.getPlayer();
+        shown.remove(player.getUniqueId(), spawn);
+        entityData.getViewers().remove(player);
+        if (player.isOnline()) entityData.getEntity().sendEntityDestroyPacket(Collections.singletonList(player));
+    }
+
     /**
-     * Takes the copy away from the players it is drawn for and out of the caches, and stops this task. Only this
-     * tracker's entry goes: a mob can carry other models, and a tracker that replaces this one keeps its own entry
-     * (BetterModel makes it just before it closes this one when the model is made again for the mob, and just after
-     * on a reload).
+     * Takes the copy away from the players it is drawn for and out of the caches. Only this tracker's entry goes: a mob
+     * can carry other models, and a tracker that replaces this one keeps its own entry (BetterModel makes it just before
+     * it closes this one when the model is made again for the mob, and just after on a reload).
      */
     private void remove() {
         synchronized (viewerLock) {
             removed = true;
             entityData.getEntity().remove();
+            shown.clear();
         }
 
-        int id = entityData.getEntitySource().id();
-        plugin.getModelManager().getEntitiesCache().computeIfPresent(id, (key, models) -> {
-            models.values().remove(entityData);
-            return models.isEmpty() ? null : models;
-        });
-        plugin.getModelManager().getModelEntitiesCache().computeIfPresent(id, (key, model) -> model.getEntityData() == entityData ? null : model);
-
-        cancel();
+        plugin.getModelManager().removeCopy(entityData);
 
         Bukkit.getPluginManager().callEvent(new GeyserModelEngineEntityDeathEvent(entityData));
     }
@@ -147,90 +181,65 @@ public class BetterModelTaskHandler implements TaskHandler {
 
     @Override
     public void sendEntityData(EntityData entityData, Player player, int delay) {
-        BetterModelEntityData betterModelEntityData = (BetterModelEntityData) entityData;
         long propertiesSendDelay = plugin.getConfigManager().getConfig().getInt("models.properties-send-delay", 1);
-        String customIdentifier = plugin.getConfigManager().getConfig().getString("models.namespace") + ":" + betterModelEntityData.getEntityTracker().name().toLowerCase();
+        String customIdentifier = plugin.getConfigManager().getNamespace() + ":" + this.entityData.getEntityTracker().name().toLowerCase();
 
-        if (plugin.getConfigManager().getConfig().getBoolean("options.debug.send-data")) plugin.getLogger().info("Setting custom entity data for " + betterModelEntityData.getEntityTracker().name());
+        if (plugin.getConfigManager().getConfig().getBoolean("options.debug.send-data")) plugin.getLogger().info("Setting custom entity data for " + this.entityData.getEntityTracker().name());
 
+        ModelSpawn spawn = shownSpawn(player);
         CustomEntitySpawnSynchronizer.sendAndSpawn(plugin, player, entityData.getEntity().getEntityId(), customIdentifier, delay, () -> {
-            // The spawn waited for the custom entity sync: meanwhile the copy may have gone, or let go of the player.
+            // The spawn waited for the custom entity sync: meanwhile the copy may have gone, let go of the player, or
+            // been shown to them again, which has a spawn of its own on the way.
             synchronized (viewerLock) {
-                if (!isDrawnFor(entityData, player)) return;
+                if (!isDrawnFor(player, spawn)) return;
                 entityData.getEntity().sendSpawnPacket(Collections.singletonList(player));
             }
 
             plugin.getSchedulerPool().schedule(() -> {
-                if (!isDrawnFor(entityData, player)) return;
+                if (!isDrawnFor(player, spawn)) return;
 
-                plugin.getEntityTaskManager().getPropertyHandler().sendHitBox(entityData, player);
-
-                plugin.getEntityTaskManager().getPropertyHandler().sendScale(entityData, Collections.singleton(player), lastScale, true);
-                plugin.getEntityTaskManager().getPropertyHandler().sendColor(entityData, Collections.singleton(player), lastColor, true);
-
-                plugin.getEntityTaskManager().getPropertyHandler().updateEntityProperties(entityData, Collections.singleton(player), true);
+                PropertyHandler properties = plugin.getEntityTaskManager().getPropertyHandler();
+                Set<Player> viewer = Collections.singleton(player);
+                properties.sendHitBox(entityData, player);
+                properties.sendScale(entityData, viewer, lastScale, true);
+                properties.sendColor(entityData, viewer, lastColor, true);
+                properties.updateEntityProperties(entityData, viewer, true);
             }, propertiesSendDelay, TimeUnit.MILLISECONDS);
         });
     }
 
-    private static boolean isDrawnFor(EntityData entityData, Player player) {
-        return !entityData.getEntity().isDead() && entityData.getViewers().contains(player);
+    private ModelSpawn shownSpawn(Player player) {
+        synchronized (viewerLock) {
+            return shown.get(player.getUniqueId());
+        }
     }
 
+    private boolean isDrawnFor(Player player, ModelSpawn spawn) {
+        return !entityData.getEntity().isDead() && spawn != null && shownSpawn(player) == spawn;
+    }
+
+    /** Nothing of its own to stop: {@link BetterModelUpdateRunnable} runs it. */
     @Override
     public void cancel() {
-        scheduledFuture.cancel(true);
     }
 
-    public void setTick(int tick) {
-        this.tick = tick;
+    public AnimationSwitches getAnimations() {
+        return animations;
     }
 
-    public void setSyncTick(int syncTick) {
-        this.syncTick = syncTick;
+    /** The visible parts as packed numbers, null when the pack does not ask for them. */
+    public int[] getParts() {
+        return parts;
     }
 
-    public void setRemoved(boolean removed) {
-        this.removed = removed;
-    }
-
-    public void setLastScale(float lastScale) {
-        this.lastScale = lastScale;
-    }
-
-    public int getTick() {
-        return tick;
-    }
-
-    public int getSyncTick() {
-        return syncTick;
-    }
-
-    public void setLastColor(Color lastColor) {
-        this.lastColor = lastColor;
-    }
-
-    public float getLastScale() {
-        return lastScale;
-    }
-
-    public Color getLastColor() {
-        return lastColor;
+    /** @return whether they changed */
+    public boolean updateParts(int[] parts) {
+        if (Arrays.equals(this.parts, parts)) return false;
+        this.parts = parts;
+        return true;
     }
 
     public boolean isRemoved() {
         return removed;
-    }
-
-    public ConcurrentHashMap<String, Integer> getLastIntSet() {
-        return lastIntSet;
-    }
-
-    public Cache<String, Boolean> getLastPlayedAnim() {
-        return lastPlayedAnim;
-    }
-
-    public ScheduledFuture getScheduledFuture() {
-        return scheduledFuture;
     }
 }
