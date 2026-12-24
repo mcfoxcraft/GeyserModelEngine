@@ -45,6 +45,15 @@ public class ResourcePackManager {
     }
 
     public void loadPack() {
+        generatePack();
+
+        for (Entity entity : entityCache.values()) {
+            entity.register(extension.getConfigManager().getConfig().getString("models.namespace"));
+        }
+    }
+
+    /** Writes the pack's folder and its zip. */
+    void generatePack() {
         generateResourcePack(inputFolder, generatedPack);
         generatedPackZipPath = extension.dataFolder().resolve("ResourcePack/generated_pack.zip");
 
@@ -52,10 +61,6 @@ public class ResourcePackManager {
             ZipUtil.compressFolder(generatedPack, null, zipOutputStream);
         } catch (IOException err) {
             throw new RuntimeException(err);
-        }
-
-        for (Entity entity : entityCache.values()) {
-            entity.register(extension.getConfigManager().getConfig().getString("models.namespace"));
         }
     }
 
@@ -298,7 +303,7 @@ public class ResourcePackManager {
                         animation.setPath(currentPath);
                         animation.setModelId(modelId);
 
-                        animation.load(json);
+                        animation.load(json, modelConfig.isLayerAnimations());
                         animationCache.put(modelId, animation);
                         entity.setAnimation(animation);
                     }
@@ -404,7 +409,7 @@ public class ResourcePackManager {
                         animation.setPath(currentPath);
                         animation.setModelId(modelId);
 
-                        animation.load(json);
+                        animation.load(json, modelConfig.isLayerAnimations());
                         animationCache.put(modelId, animation);
                         entity.setAnimation(animation);
                     }

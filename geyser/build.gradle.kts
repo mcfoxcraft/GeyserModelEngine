@@ -22,6 +22,25 @@ dependencies {
     implementation("org.spongepowered:configurate-yaml:4.2.0-GeyserMC-SNAPSHOT")
     implementation("com.google.code.gson:gson:2.13.1")
     implementation("de.tomalbrc:blockbench-import-library:1.7.0+1.21.9")
+
+    testImplementation(platform("org.junit:junit-bom:5.12.2"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("org.mockito:mockito-core:5.17.0")
+}
+
+// The tests run against the same Geyser API the extension is built against.
+configurations.testImplementation.configure {
+    extendsFrom(configurations.compileOnly.get())
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+// Also when Gradle itself runs on a newer Java: a proxy on Java 21 has to load the extension.
+java {
+    toolchain.languageVersion.set(JavaLanguageVersion.of(21))
 }
 
 tasks.shadowJar {

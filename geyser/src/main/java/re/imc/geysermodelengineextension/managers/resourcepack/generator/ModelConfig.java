@@ -28,6 +28,9 @@ public class ModelConfig {
     Map<String, Integer[]> perTextureUvSize;
     @SerializedName("disable_part_visibility")
     boolean disablePartVisibility = true;
+    /** Whether an animation that plays once takes the bones it moves from the loops, instead of being added to them. */
+    @SerializedName("layer_animations")
+    boolean layerAnimations = true;
 
     public void setEnableHeadRotation(boolean enableHeadRotation) {
         this.enableHeadRotation = enableHeadRotation;
@@ -59,6 +62,14 @@ public class ModelConfig {
 
     public void setDisablePartVisibility(boolean disablePartVisibility) {
         this.disablePartVisibility = disablePartVisibility;
+    }
+
+    public void setLayerAnimations(boolean layerAnimations) {
+        this.layerAnimations = layerAnimations;
+    }
+
+    public boolean isLayerAnimations() {
+        return layerAnimations;
     }
 
     public Map<String, String> getTextureMaterials() {
