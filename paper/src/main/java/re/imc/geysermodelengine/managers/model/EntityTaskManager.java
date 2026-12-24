@@ -2,7 +2,6 @@ package re.imc.geysermodelengine.managers.model;
 
 import com.ticxo.modelengine.api.animation.BlueprintAnimation;
 import com.ticxo.modelengine.api.model.ActiveModel;
-import me.zimzaza4.geyserutils.spigot.api.EntityUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -15,7 +14,6 @@ import re.imc.geysermodelengine.managers.model.propertyhandler.PropertyHandler;
 import re.imc.geysermodelengine.managers.model.entity.ModelEngineEntityData;
 import re.imc.geysermodelengine.managers.model.taskshandler.TaskHandler;
 import re.imc.geysermodelengine.packet.entity.PacketEntity;
-import re.imc.geysermodelengine.util.BedrockUtils;
 
 import java.util.*;
 
@@ -40,20 +38,16 @@ public class EntityTaskManager {
         }
     }
 
+    /** For ModelEngine; a BetterModel copy follows BetterModel's own spawns. */
     public void checkViewers(EntityData model, Set<Player> viewers) {
-        for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
-            if (!BedrockUtils.isBedrockPlayer(onlinePlayer)) continue;
+        for (UUID uuid : plugin.getModelManager().getPlayerJoinedCache()) {
+            Player bedrockPlayer = Bukkit.getPlayer(uuid);
+            if (bedrockPlayer == null) continue;
 
-            if (canSee(onlinePlayer, model.getEntity(), model.getModelInstance())) {
-                if (!viewers.contains(onlinePlayer)) {
-                    viewers.add(onlinePlayer);
-                    sendSpawnPacket(model, onlinePlayer);
-                }
-            } else {
-                if (viewers.contains(onlinePlayer)) {
-                    model.getEntity().sendEntityDestroyPacket(Collections.singletonList(onlinePlayer));
-                    viewers.remove(onlinePlayer);
-                }
+            if (canSee(bedrockPlayer, model.getEntity(), model.getModelInstance())) {
+                if (viewers.add(bedrockPlayer)) sendSpawnPacket(model, bedrockPlayer);
+            } else if (viewers.remove(bedrockPlayer)) {
+                model.getEntity().sendEntityDestroyPacket(Collections.singletonList(bedrockPlayer));
             }
         }
     }
@@ -91,7 +85,7 @@ public class EntityTaskManager {
 
     public void sendHitBoxToAll(EntityData model) {
         for (Player viewer : model.getViewers()) {
-            EntityUtils.sendCustomHitBox(viewer, model.getEntity().getEntityId(), 0.01f, 0.01f);
+            propertyHandler.sendHitBox(model, viewer);
         }
     }
 

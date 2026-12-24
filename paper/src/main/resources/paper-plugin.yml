@@ -21,7 +21,10 @@ dependencies:
       required: true
     floodgate:
       required: false
+      load: BEFORE
     ModelEngine:
       required: false
+      load: BEFORE
     BetterModel:
       required: false
+      load: BEFORE

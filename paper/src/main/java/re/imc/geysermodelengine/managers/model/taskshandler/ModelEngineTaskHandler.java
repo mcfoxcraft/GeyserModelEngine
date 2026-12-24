@@ -95,8 +95,10 @@ public class ModelEngineTaskHandler implements TaskHandler {
 
         if (viewers.isEmpty()) return;
 
-        plugin.getEntityTaskManager().getPropertyHandler().sendScale(entityData, viewers, lastScale, false);
-        plugin.getEntityTaskManager().getPropertyHandler().sendColor(entityData, viewers, lastColor, false);
+        // Everything is repeated with the hitbox now and then, for a message that came before its entity.
+        boolean refresh = tick == 0;
+        lastScale = plugin.getEntityTaskManager().getPropertyHandler().sendScale(entityData, viewers, lastScale, refresh);
+        lastColor = plugin.getEntityTaskManager().getPropertyHandler().sendColor(entityData, viewers, lastColor, refresh);
     }
 
     @Override

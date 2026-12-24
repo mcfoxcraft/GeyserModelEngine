@@ -30,13 +30,16 @@ public class ModelListener implements Listener {
         world.getEntities().forEach(entity -> plugin.getModelManager().getModelHandler().processEntities(entity));
     }
 
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        takeOn(event.getPlayer());
+    }
+
     /*
      / xSquishyLiam:
      / A runDelay makes sure the client doesn't see pigs on login due to the client resyncing themselves back to normal
     */
-    @EventHandler
-    public void onPlayerJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
+    public void takeOn(Player player) {
         if (!BedrockUtils.isBedrockPlayer(player)) return;
         // Not for a player who left within that second: the quit has already taken them out, and nothing would again.
         Bukkit.getGlobalRegionScheduler().runDelayed(plugin, scheduledTask -> {

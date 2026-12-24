@@ -116,7 +116,7 @@ public class Entity {
         JsonArray animate = description.get("scripts").getAsJsonObject().get("animate").getAsJsonArray();
 
         if (animation != null) {
-            for (String animation : animation.getAnimationIds()) {
+            for (String animation : animation.getLayers()) {
                 animation = animation.replace(" ", "_");
                 String controller = "controller.animation." + modelId + "." + animation;
                 animate.add(animation + "_control");

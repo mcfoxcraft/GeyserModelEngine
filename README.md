@@ -48,6 +48,8 @@ Start the server to generate the relevant configuration files, and then shut dow
 * Pay attention! The pack only regenerates when the number of models changes, you can technically speaking remove the generated_pack folder to force a reload aswell.
 * You do not have to manually put the pack into the packs folder of Geyser, the extension is capable of loading the pack itself.
 * Choose a right texture when use the packer.
+* When animations play at the same time, one that plays once (an attack) takes the bones it moves, and loops (a walk) keep the others, as on Java. For a model that was made for the old way, where the client added them together, set `"layer_animations": false` in its `config.json`.
+* After an update of the extension, remove the generated_pack folder once: files that are there already are not written again.
 
 # Current issues
 

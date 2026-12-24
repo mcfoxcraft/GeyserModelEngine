@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import re.imc.geysermodelengineextension.GeyserModelEngineExtension;
 
 import java.util.ArrayList;
@@ -13,12 +14,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public class Animation {
+
+    /** Plays over everything else: nothing the model did before shows through. */
+    private static final String DEATH = "death";
+    private static final Pattern EMPTY_EXPRESSION = Pattern.compile("[\\s()+-]*");
 
     private String modelId;
     private JsonObject json;
     private Set<String> animationIds = new HashSet<>();
+    private final Set<String> loops = new HashSet<>();
 
     private String path;
 
@@ -31,7 +38,11 @@ public class Animation {
             }
             """;
 
-    public void load(String string) {
+    /**
+     * @param layer whether an animation that plays once takes the bones it moves from the animations below it (see
+     *              {@link #getLayers()}); without it the client adds everything that plays at the same time together
+     */
+    public void load(String string, boolean layer) {
         this.json = JsonParser.parseString(string).getAsJsonObject();
         JsonObject newAnimations = new JsonObject();
 
@@ -44,6 +55,7 @@ public class Animation {
         for (Map.Entry<String, JsonElement> element : json.get("animations").getAsJsonObject().entrySet()) {
             animationIds.add(element.getKey());
             JsonObject animation = element.getValue().getAsJsonObject();
+            if (animation.has("bones")) fillEmptyExpressions(animation.get("bones"));
 
             if (animation.has("override_previous_animation")) {
                 if (animation.get("override_previous_animation").getAsBoolean()) {
@@ -59,10 +71,8 @@ public class Animation {
             if (animation.has("loop")) {
                 if (animation.get("loop").getAsJsonPrimitive().isString()) {
                     if (animation.get("loop").getAsString().equals("hold_on_last_frame")) {
-                        if (!animation.has("bones")) {
-                            continue;
-                        }
-                        for (Map.Entry<String, JsonElement> bone : animation.get("bones").getAsJsonObject().entrySet()) {
+                        JsonObject bones = animation.has("bones") ? animation.get("bones").getAsJsonObject() : new JsonObject();
+                        for (Map.Entry<String, JsonElement> bone : bones.entrySet()) {
 
                             for (Map.Entry<String, JsonElement> anim : bone.getValue().getAsJsonObject().entrySet()) {
                                 float max = -1;
@@ -90,6 +100,13 @@ public class Animation {
                 }
             }
 
+            if (isLoop(animation)) {
+                loops.add(element.getKey());
+            } else if (layer) {
+                animation.addProperty("override_previous_animation", true);
+                removeRestingBones(animation);
+            }
+
             if (bakeCatmullrom) {
                 bakeCatmullromToLinear(animation, sampleStep);
             }
@@ -98,6 +115,49 @@ public class Animation {
         }
 
         json.add("animations", newAnimations);
+    }
+
+    /**
+     * Writes 0 for an expression without content, such as {@code ""} and {@code -()}, which Blockbench exports for an
+     * empty field and counts as 0. A client leaves out every animation of the model over a single one.
+     */
+    private static JsonElement fillEmptyExpressions(JsonElement value) {
+        if (value.isJsonObject()) {
+            value.getAsJsonObject().entrySet().forEach(entry -> entry.setValue(fillEmptyExpressions(entry.getValue())));
+        } else if (value.isJsonArray()) {
+            JsonArray values = value.getAsJsonArray();
+            for (int i = 0; i < values.size(); i++) values.set(i, fillEmptyExpressions(values.get(i)));
+        } else if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && EMPTY_EXPRESSION.matcher(value.getAsString()).matches()) {
+            return new JsonPrimitive(0);
+        }
+        return value;
+    }
+
+    private static boolean isLoop(JsonObject animation) {
+        JsonElement loop = animation.get("loop");
+        return loop != null && loop.isJsonPrimitive() && loop.getAsJsonPrimitive().isBoolean() && loop.getAsBoolean();
+    }
+
+    /** A bone that is only named would be put in its resting pose by an animation that takes its bones over. */
+    private static void removeRestingBones(JsonObject animation) {
+        if (!animation.has("bones") || !animation.get("bones").isJsonObject()) return;
+        animation.get("bones").getAsJsonObject().entrySet()
+                .removeIf(bone -> bone.getValue().isJsonObject() && bone.getValue().getAsJsonObject().isEmpty());
+    }
+
+    /**
+     * The animations in the order the client applies them: the loops, then the ones that play once, a death last. Within
+     * those by name.
+     */
+    public List<String> getLayers() {
+        return animationIds.stream()
+                .sorted(Comparator.comparing(this::layer).thenComparing(Comparator.naturalOrder()))
+                .toList();
+    }
+
+    private int layer(String animation) {
+        if (loops.contains(animation)) return 0;
+        return animation.equals(DEATH) ? 2 : 1;
     }
 
     private void bakeCatmullromToLinear(JsonObject animation, double step) {

@@ -9,22 +9,24 @@ import java.util.Collection;
 public interface PropertyHandler {
 
     /**
-     * Sends scale of the entity to the player
+     * Sends scale of the entity to the player, when it changed
      * @param entityData The data of the entity
      * @param players Collection of players from the entity view
-     * @param lastScale Sends the last scale to the player
-     * @param firstSend Checks if it's the first time to send scale to the player
+     * @param lastScale The scale these players were sent last
+     * @param firstSend Whether to send it also when it is the same as the last one
+     * @return the scale the players have now
      */
-    void sendScale(EntityData entityData, Collection<Player> players, float lastScale, boolean firstSend);
+    float sendScale(EntityData entityData, Collection<Player> players, float lastScale, boolean firstSend);
 
     /**
-     * Sends a colour tint to the player
+     * Sends a colour tint to the player, when it changed
      * @param entityData The data of the entity
      * @param players Collection of players from the entity view
-     * @param lastColor Sends the last colour to the player
-     * @param firstSend Checks if it's the first time to send colour to the player
+     * @param lastColor The colour these players were sent last
+     * @param firstSend Whether to send it also when it is the same as the last one
+     * @return the colour the players have now
      */
-    void sendColor(EntityData entityData, Collection<Player> players, Color lastColor, boolean firstSend);
+    Color sendColor(EntityData entityData, Collection<Player> players, Color lastColor, boolean firstSend);
 
     /**
      * Sends a hitbox to the player

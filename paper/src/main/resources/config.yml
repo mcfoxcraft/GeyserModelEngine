@@ -9,7 +9,10 @@ models:
   custom-entity-sync-delay: 150
   custom-entity-sync-resend-interval: 40
   custom-entity-sync-resend-count: 3
-  entity-position-update-period: 35 # ms
+  entity-position-update-period: 35 # ms, only used with ModelEngine
+  # BetterModel: tell the client which parts of a model are visible (bone0, bone1, ...). Only for a resource pack whose
+  # render controllers ask for it; the extension's own pack does not with "disable_part_visibility", its default.
+  part-visibility: false
   thread-pool-size: 4
 
 options:
