@@ -148,6 +148,7 @@ class BetterModelTaskHandlerTest {
         when(data.getViewers()).thenReturn(viewers);
         when(data.getSpawns()).thenReturn(spawns);
         when(data.getEntitySource()).thenReturn(mob);
+        when(data.getEntityId()).thenReturn(MOB_ID);
         when(data.getEntityTracker()).thenReturn(tracker);
         when(data.getModelInstance()).thenReturn(tracker);
         when(model.getEntityData()).thenReturn(data);

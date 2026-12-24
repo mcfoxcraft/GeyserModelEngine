@@ -39,15 +39,14 @@ public class BetterModelHandler implements ModelHandler {
         EntityTracker entityTracker = (EntityTracker) objects[0];
         BaseEntity entitySource = entityTracker.sourceEntity();
 
-        int entityID = entitySource.id();
-
         if (copyOf(entityTracker) != null) return; // this tracker has its copy already
 
         // A copy of the same model on this mob does not stop this one: BetterModel keeps one tracker per model on a
         // mob and closes the one a new tracker replaces (right after this event when the model is made again, before
         // it on a reload), and a copy goes once its tracker is closed.
         PropertyHandler propertyHandler = plugin.getEntityTaskManager().getPropertyHandler();
-        EntityData entityData = new BetterModelEntityData(plugin, entitySource, entityTracker);
+        BetterModelEntityData entityData = new BetterModelEntityData(plugin, entitySource, entityTracker);
+        int entityID = entityData.getEntityId();
 
         Model model = new BetterModelModel(entityTracker, this, entityData, propertyHandler);
 

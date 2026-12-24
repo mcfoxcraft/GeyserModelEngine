@@ -84,7 +84,12 @@ public final class AnimationSwitches {
             if (runs[i]) s.lastRunning = now;
 
             if (s.on) {
-                if (restarts[i] || (!runs[i] && now - s.lastRunning >= HOLD_NANOS)) change(s, false, now);
+                if (restarts[i]) {
+                    change(s, false, now);
+                } else if (!runs[i] && now - s.lastRunning >= HOLD_NANOS) {
+                    change(s, false, now);
+                    forget(names[i]);
+                }
             } else if (runs[i] && (!s.everOn || now - s.changed >= GAP_NANOS)) {
                 change(s, true, now);
             }
@@ -94,6 +99,13 @@ public final class AnimationSwitches {
         if (Arrays.equals(result, packed)) return false;
         packed = result;
         return true;
+    }
+
+    /** The animation is over: whatever a bone runs of it next is one new start, whichever bone shows it first. */
+    private void forget(String name) {
+        for (int bone = 0; bone < lastPlayed.length; bone++) {
+            if (lastPlayed[bone] != null && lastPlayed[bone].name().equals(name)) lastPlayed[bone] = null;
+        }
     }
 
     private static void change(Switch s, boolean on, long now) {

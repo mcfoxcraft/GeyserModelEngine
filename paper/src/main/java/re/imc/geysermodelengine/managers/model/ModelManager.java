@@ -93,7 +93,7 @@ public class ModelManager {
      * this one has an entry of its own.
      */
     public void removeCopy(BetterModelEntityData copy) {
-        int id = copy.getEntitySource().id();
+        int id = copy.getEntityId();
         entitiesCache.computeIfPresent(id, (key, models) -> {
             models.values().remove(copy);
             return models.isEmpty() ? null : models;

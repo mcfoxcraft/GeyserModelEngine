@@ -75,6 +75,19 @@ class AnimationSwitchesTest {
     }
 
     @Test
+    void aLaterAttackThatBonesShowOneAfterTheOtherIsNotCut() {
+        RunningAnimation first = once("attack");
+        step(first, first);
+        RunningAnimation walk = loop("walk");
+        for (int i = 0; i < 50; i++) step(walk, walk);
+
+        RunningAnimation second = once("attack");
+        assertEquals(WALK | ATTACK, step(second, walk));
+        assertEquals(WALK | ATTACK, step(second, second), "the other bone's last attack is long over");
+        for (int i = 0; i < 20; i++) assertEquals(ATTACK, step(second, second) & ATTACK);
+    }
+
+    @Test
     void aStartDuringTheGapWaitsForItsEnd() {
         step(once("attack"));
         step(once("attack"));

@@ -20,6 +20,7 @@ import re.imc.geysermodelengine.runnables.UpdateTaskRunnable;
 
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Level;
 
 public class GeyserModelEngine extends JavaPlugin {
 
@@ -66,7 +67,13 @@ public class GeyserModelEngine extends JavaPlugin {
     @Override
     public void onDisable() {
         // Null when the start failed, or found no model plugin.
-        if (modelManager != null && modelManager.getModelHandler() != null) modelManager.getModelHandler().unload();
+        if (modelManager != null && modelManager.getModelHandler() != null) {
+            try {
+                modelManager.getModelHandler().unload();
+            } catch (RuntimeException | LinkageError e) {
+                getLogger().log(Level.WARNING, "The model plugin could not be let go of", e);
+            }
+        }
         if (schedulerPool != null) schedulerPool.shutdownNow();
         if (modelManager != null) modelManager.removeEntities();
 

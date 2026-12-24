@@ -28,6 +28,8 @@ public class BetterModelEntityData implements EntityData {
     private final Map<UUID, ModelSpawn> spawns = new ConcurrentHashMap<>();
 
     private final BaseEntity entitySource;
+    /** What the copy is found under. The mob's own id is another one once it has changed worlds. */
+    private final int entityId;
     private final EntityTracker entityTracker;
     // TODO DummyTracker support
 
@@ -42,6 +44,7 @@ public class BetterModelEntityData implements EntityData {
         this.plugin = plugin;
 
         this.entitySource = entitySource;
+        this.entityId = entitySource.id();
         this.entityTracker = entityTracker;
         this.turnsHead = entityTracker.bones().stream().anyMatch(bone -> bone.name().tagged(BoneTags.HEAD, BoneTags.HEAD_WITH_CHILDREN));
 
@@ -94,6 +97,10 @@ public class BetterModelEntityData implements EntityData {
     @Override
     public Object getModelInstance() {
         return entityTracker;
+    }
+
+    public int getEntityId() {
+        return entityId;
     }
 
     public BaseEntity getEntitySource() {

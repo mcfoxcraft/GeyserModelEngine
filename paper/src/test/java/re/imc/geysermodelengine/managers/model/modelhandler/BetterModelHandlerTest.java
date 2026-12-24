@@ -72,7 +72,10 @@ class BetterModelHandlerTest {
 
         // A copy starts its task and its packet entity when made: stand-ins that answer for their tracker.
         copies = mockConstruction(BetterModelEntityData.class,
-                (copy, context) -> when(copy.getModelInstance()).thenReturn(context.arguments().get(2)));
+                (copy, context) -> {
+                    when(copy.getModelInstance()).thenReturn(context.arguments().get(2));
+                    when(copy.getEntityId()).thenReturn(MOB_ID);
+                });
         handler = new BetterModelHandler(plugin);
     }
 
