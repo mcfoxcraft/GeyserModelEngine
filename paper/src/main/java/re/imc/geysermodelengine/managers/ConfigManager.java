@@ -18,14 +18,15 @@ public class ConfigManager {
     }
 
     public void load() {
-        if (!plugin.getDataFolder().exists()) {
-            plugin.getDataFolder().mkdir();
-            plugin.saveResource("config.yml", false);
-            plugin.saveResource("Lang/messages.yml", false);
-        }
+        this.config = loadFile("config.yml");
+        this.lang = loadFile("Lang/messages.yml");
+    }
 
-        this.config = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "config.yml"));
-        this.lang = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "Lang/messages.yml"));
+    /** A file that is not there yet is written first, also in a folder that has the other one already. */
+    private FileConfiguration loadFile(String name) {
+        File file = new File(plugin.getDataFolder(), name);
+        if (!file.exists()) plugin.saveResource(name, false);
+        return YamlConfiguration.loadConfiguration(file);
     }
 
     public FileConfiguration getConfig() {

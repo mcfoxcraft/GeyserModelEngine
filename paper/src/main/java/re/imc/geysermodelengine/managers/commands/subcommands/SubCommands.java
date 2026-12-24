@@ -1,11 +1,22 @@
 package re.imc.geysermodelengine.managers.commands.subcommands;
 
-import dev.jorel.commandapi.CommandAPICommand;
+import org.bukkit.command.CommandSender;
 
 public interface SubCommands {
 
     /**
-     * Subcommand setup
+     * Gets the name that is typed after the main command
      */
-    CommandAPICommand onCommand();
+    String getName();
+
+    /**
+     * Gets the permission needed to see and run the subcommand
+     */
+    String getPermission();
+
+    /**
+     * Runs the subcommand
+     * @param sender Who typed it
+     */
+    void execute(CommandSender sender);
 }
