@@ -29,8 +29,8 @@ public class PacketEntity {
     private EntityType type;
     private Set<Player> viewers;
     private Location location;
-    private float headYaw;
-    private float headPitch;
+    /** Where the head looks; null while nobody asked for a head of its own (see {@link #turnHead}). */
+    private Float headYaw;
 
     private boolean removed = false;
 
@@ -58,6 +58,13 @@ public class PacketEntity {
         return true;
     }
 
+    /** Turns the head for the viewers; for models with a bone that follows it. */
+    public void turnHead(float yaw) {
+        if (headYaw != null && headYaw == yaw) return;
+        headYaw = yaw;
+        sendHeadRotation(viewers);
+    }
+
     public void remove() {
         removed = true;
         sendEntityDestroyPacket(viewers);
@@ -72,7 +79,7 @@ public class PacketEntity {
     }
 
     public void sendSpawnPacket(Collection<Player> players) {
-        WrapperPlayServerSpawnEntity spawnEntity = new WrapperPlayServerSpawnEntity(id, uuid, type, SpigotConversionUtil.fromBukkitLocation(location), location.getYaw(), 0, null);
+        WrapperPlayServerSpawnEntity spawnEntity = new WrapperPlayServerSpawnEntity(id, uuid, type, SpigotConversionUtil.fromBukkitLocation(location), headYaw != null ? headYaw : location.getYaw(), 0, null);
         players.forEach(player -> PacketEvents.getAPI().getPlayerManager().sendPacket(player, spawnEntity));
     }
 
@@ -90,7 +97,7 @@ public class PacketEntity {
     }
 
     public void sendHeadRotation(Collection<Player> players) {
-        WrapperPlayServerEntityRotation packet = new WrapperPlayServerEntityRotation(id, headYaw, headPitch, false);
+        WrapperPlayServerEntityHeadLook packet = new WrapperPlayServerEntityHeadLook(id, headYaw);
         players.forEach(player -> PacketEvents.getAPI().getPlayerManager().sendPacket(player, packet));
     }
 

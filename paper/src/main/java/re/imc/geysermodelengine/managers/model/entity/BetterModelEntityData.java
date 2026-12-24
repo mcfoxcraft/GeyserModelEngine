@@ -2,9 +2,11 @@ package re.imc.geysermodelengine.managers.model.entity;
 
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.google.common.collect.Sets;
+import kr.toxicity.model.api.bone.BoneTags;
 import kr.toxicity.model.api.bukkit.platform.BukkitLocation;
 import kr.toxicity.model.api.entity.BaseEntity;
 import kr.toxicity.model.api.tracker.EntityTracker;
+import kr.toxicity.model.api.tracker.ModelRotation;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import re.imc.geysermodelengine.GeyserModelEngine;
@@ -29,6 +31,9 @@ public class BetterModelEntityData implements EntityData {
     private final EntityTracker entityTracker;
     // TODO DummyTracker support
 
+    /** Whether a bone turns with the mob's head: only then does the client need to know where it looks. */
+    private final boolean turnsHead;
+
     private final HurtFlash hurtFlash = new HurtFlash();
 
     private BetterModelTaskHandler entityTask;
@@ -38,6 +43,7 @@ public class BetterModelEntityData implements EntityData {
 
         this.entitySource = entitySource;
         this.entityTracker = entityTracker;
+        this.turnsHead = entityTracker.bones().stream().anyMatch(bone -> bone.name().tagged(BoneTags.HEAD, BoneTags.HEAD_WITH_CHILDREN));
 
         this.entity = new PacketEntity(EntityTypes.PIG, viewers, currentLocation());
 
@@ -48,12 +54,18 @@ public class BetterModelEntityData implements EntityData {
     public void teleportToModel() {
         Location location = currentLocation();
         entity.teleport(location);
+        if (turnsHead) entity.turnHead(entitySource.headYaw());
 
         if (plugin.getConfigManager().isDebugLocation()) plugin.getLogger().info(entityTracker.name() + " " + location);
     }
 
+    /** Where the mob is, turned the way BetterModel draws the model: a mob's own yaw is that of its head. */
     private Location currentLocation() {
-        return ((BukkitLocation) entitySource.location()).source();
+        Location location = ((BukkitLocation) entitySource.location()).source();
+        ModelRotation rotation = entityTracker.getPipeline().getRotation();
+        // INVALID until BetterModel has drawn the model for the first time.
+        if (rotation != ModelRotation.INVALID) location.setYaw(rotation.y());
+        return location;
     }
 
     public void runEntityTask() {
